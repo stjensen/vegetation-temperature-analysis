@@ -1,7 +1,3 @@
-
-#### 20260815.veg.temp.cross.sectional.analysis.update.R: Update of cross-sectional analysis to 
-####   correct Zellner shrinkage and update analysis notes 
-
   
 #################################################
 ##### GGPLOT2 AND SPATIAL LIBRARIES         #####
@@ -23,9 +19,11 @@ library(MASS)
 ########################################################
 
 ### Reading in directory with Philadelphia Neighborhood Shapefiles
-phillymap <- st_read("data.20231031.Zach.Philly.Nbd.Shapefiles")   
+### REPLACE WITH YOUR OWN LOCAL DIRECTORY WITH SHAPEFILES AT: https://opendataphilly.org/datasets/philadelphia-neighborhoods/
 
-pdf(file="plot.20260815.map.nbds.pdf")  
+phillymap <- st_read("data.Shapefiles")   
+
+pdf(file="plot.map.nbds.pdf")  
 g <- ggplot(phillymap,aes(label = MAPNAME)) 
 g <- g + geom_sf()
 g <- g + geom_sf_text(size=1.5)
@@ -41,57 +39,28 @@ num.nbd <- 158
 ##### READING IN VEGETATION AND TEMPERATURE DATA  #####
 #######################################################
 
-### Reading in vegetation datafile (created during previous vegetation trends analysis) 
-### which is copy of all-land_Veg table provided by Zach on 20250425 
+ 
+### Imagery for Normalized Difference Vegetation Index (NDVI) and Surface Temperature analysis 
+### were compiled from the USGS Landsat 8 and 9 and Operational Land Imager (OLI) and Thermal 
+### Infrared Sensor (TIRS), Level 2, Collection 2, Tier 1 data using Google Earth Engine.  
+### For all image dates from each sensor platform between May and October, a maximum composite 
+### was generated using all available pixels not masked by shadows or clouds, to yield an annual 
+### image for each year from 2013 to 2023, representing the maximum vegetative vigor and surface 
+### temperature during the morning overpass of Landsat 8 or 9.  For years 2013-2021, the vegetation 
+### and temperature composites were based on the 16-day revisit interval of Landsat 8. For years 2022 
+### and 2023, composites were calculated with the 8-day revisit interval of both Landsat 8 and 9. 
 
-data.veg <- read.table("data.20240723.Zach.Landsat.Temp.and.Veg/data.ndvi.all.areas.csv",header=T,sep=",")
-dim(data.veg)
 
-### Reading in temperature datafile 
-### which is copy of all-land_Temp table provided by Zach on 20250425 
-### but with corrected values for 2018 and 2019 provided by Zach on 20250723
-
-data.temp <- read.table("data.20250917.Zach.fixed.2018.2019.temperature.data/data.temp.all.areas.fixed.csv",header=T,sep=",")
-dim(data.temp)
-
-### Making sure rows/nbds of vegetation and temperature data are lined up
-
-sum(data.veg$IDR == data.temp$IDRID)
-sum(data.veg$IDR != data.temp$IDRID)
-sum(data.veg$NAME == data.temp$NAME)
-sum(data.veg$NAME != data.temp$NAME)
-
-> sum(data.veg$IDR == data.temp$IDRID)
-[1] 158
-> sum(data.veg$IDR != data.temp$IDRID)
-[1] 0
-> sum(data.veg$NAME == data.temp$NAME)
-[1] 158
-> sum(data.veg$NAME != data.temp$NAME)
-[1] 0
-
-#######################################################
-##### FOCUS ON LANDSAT 8/9 PERIOD (2013 ONWARDS)  #####
-#######################################################
-
-### There seems to be a jump in the full time series in the 2012-2014 period 
-### when there was a change in satellites
-##### 2011 and before is Landsat 5 
-##### 2012 is missing, linear interpolation
-##### 2013 is start date of the 2nd sensor (Landsat 8)
-##### 2022 is start date of Landsat 9 but is functionally much closer to Landsat 8
-
-### So until the Landsat 5/Landsat 8 standardization issues are worked out, 
-### we  will just base my analysis on the Landsat 8/9 data (2013 onwards)
+### Calculations above lead to two data matrices: 
+### 1. data.veg: 158 x 11 matrix of yearly peak vegetation values and 
+### 2. data.temp: 158 x 11 matrix of yearly peak temperature values and 
 
 yearvec <- 1:11
 year <- 2013:2023
 num.year <- length(year)
-names(data.veg[19:29])
-names(data.temp[19:29])
 
-vegetation <- as.matrix(data.veg[,19:29])
-temperature <- as.matrix(data.temp[,19:29])
+vegetation <- as.matrix(data.veg)
+temperature <- as.matrix(data.temp)
 dim(vegetation)
 dim(temperature)
 num.year
@@ -102,6 +71,49 @@ num.year
 [1] 158  11
 > num.year
 [1] 11
+
+#######################################################
+##### READING IN WATER PROXIMITY DATA             #####
+#######################################################
+
+### Distance to water was calculated with reference to the U.S. Geological Survey, 2019, 
+### National Hydrography Dataset Area and Line features (ver. USGS National Hydrography 
+###   Dataset Best Resolution (NHD) for Hydrologic Unit (HU) 4 - 2001 (published 20191002)), 
+### accessed October 6, 2026 at URL:
+### https://www.usgs.gov/national-hydrography/access-national-hydrography-products
+### Distance to water is a raster-based distance calculated with the same 30 m/pixel cell 
+### size of the Landsat-based metrics. The mean, median, minimum and maximum of all distance 
+### pixel values within a neighborhood polygon were calculated. 
+
+### Calculations above lead to one data matrix:
+### 1. data.water: 158 x 4 matrix of water proximity values
+
+dist.water.mean <- data.water$A_D_H20_mean
+dist.water.median <- data.water$A_D_H20_median
+dist.water.min <- data.water$A_D_H20_min
+dist.water.max <- data.water$A_D_H20_max
+
+## Rescaling water distances to be in 1000 feet instead of feet
+
+dist.water.mean <- dist.water.mean/1000
+dist.water.median <- dist.water.median/1000
+dist.water.min <- dist.water.min/1000
+dist.water.max <- dist.water.max/1000
+
+temp.frame <- data.frame(ID = phillymap$IDR_ID,WATERDIST = dist.water.mean)
+phillymap.merged <- left_join(phillymap.merged, temp.frame, by = c("IDR_ID" = "ID"))
+
+### Map of Mean Water Distance By Neighborhood   
+g.map.water <- ggplot(phillymap.merged)
+g.map.water <- g.map.water + geom_sf(aes(fill = WATERDIST), color = NA)
+g.map.water <- g.map.water + scale_fill_gradient(low='blue', high='gray')
+g.map.water <- g.map.water + labs(title=NULL) 
+g.map.water <- g.map.water + theme(legend.title = element_blank())
+g.map.water 
+
+pdf(file="plot.map.water.dist.pdf")  
+g.map.water 
+dev.off()
 
 
 ########################################################
@@ -262,7 +274,7 @@ g.boxplot.temp
 #### Combining Maps and Boxplots into one figure for paper       ####
 #####################################################################
 
-pdf(file="plot.20260815.eda.combined.pdf",width=9)  
+pdf(file="plot.eda.combined.pdf",width=9)  
 plot_list <- vector("list", length = 4)
 plot_list[[1]] <- g.map.veg
 plot_list[[2]] <- g.boxplot.veg
@@ -273,44 +285,7 @@ grid.arrange(plot_list[[1]],plot_list[[2]],
              top=NULL,nrow=2,ncol=2)  
 dev.off()
 
-#######################################################
-##### READING IN WATER PROXIMITY DATA             #####
-#######################################################
 
-### Zach sent data containing four different distances to water for each Philly nbd
-
-data.water <- read.table("data.20250724.Zach.distance.to.water.measures/Philly.All-land.dist.water.FEET.csv",header=T,sep=",")
-dim(data.water)
-
-data.water$NAME[50:60]
-phillymap$NAME[50:60]
-
-dist.water.mean <- data.water$A_D_H20_mean
-dist.water.median <- data.water$A_D_H20_median
-dist.water.min <- data.water$A_D_H20_min
-dist.water.max <- data.water$A_D_H20_max
-
-## Rescaling water distances to be in 1000 feet instead of feet
-
-dist.water.mean <- dist.water.mean/1000
-dist.water.median <- dist.water.median/1000
-dist.water.min <- dist.water.min/1000
-dist.water.max <- dist.water.max/1000
-
-temp.frame <- data.frame(ID = phillymap$IDR_ID,WATERDIST = dist.water.mean)
-phillymap.merged <- left_join(phillymap.merged, temp.frame, by = c("IDR_ID" = "ID"))
-
-### Map of Mean Water Distance By Neighborhood   
-g.map.water <- ggplot(phillymap.merged)
-g.map.water <- g.map.water + geom_sf(aes(fill = WATERDIST), color = NA)
-g.map.water <- g.map.water + scale_fill_gradient(low='blue', high='gray')
-g.map.water <- g.map.water + labs(title=NULL) 
-g.map.water <- g.map.water + theme(legend.title = element_blank())
-g.map.water 
-
-pdf(file="plot.20260815.map.water.dist.pdf")  
-g.map.water 
-dev.off()
 
 #####################################################################
 #### Scatterplot of Mean Temperature vs Mean Vegetation Level    ####
@@ -363,7 +338,7 @@ p.veg.water
 #### Combining Scatterplots into one figure for paper           ####
 #####################################################################
 
-pdf(file="plot.20260815.scatterplots.temp.veg.water.pdf",width=9,height=3)  
+pdf(file="plot.scatterplots.temp.veg.water.pdf",width=9,height=3)  
 plot_list <- vector("list", length = 3)
 plot_list[[1]] <- p.temp.veg
 plot_list[[2]] <- p.temp.water
@@ -486,7 +461,6 @@ Residual standard error: 1.298 on 154 degrees of freedom
 #### Examining Parameters and Fit of Cross-Sectional Model            ####
 #### with water distance as main effect but without interaction       ####
 ##########################################################################
---> 
   
 pred.OLS <- predict(lm.temp.veg.water)
 plot(vegetation.level.nbd,pred.OLS)
@@ -550,7 +524,6 @@ c(moranI.OLS, moranI.Zstat.OLS)
 ##########################################################################
 
 ## Map of OLS Residuals By Neighborhood, now with Water distance in model
-## USING NEW COLOR GRADIENT WITH WHITE MIDPOINT 
 g.resid.OLS <- ggplot(phillymap.merged)
 g.resid.OLS <- g.resid.OLS + geom_sf(aes(fill = RESID.OLS), color = NA)
 g.resid.OLS <- g.resid.OLS + scale_fill_gradient2(
@@ -562,7 +535,7 @@ g.resid.OLS <- g.resid.OLS + labs(title=NULL)
 g.resid.OLS <- g.resid.OLS + theme(legend.title = element_blank())
 g.resid.OLS
 
-pdf(file="plot.20260815.map.residuals.OLS.pdf")  
+pdf(file="plot.map.residuals.OLS.pdf")  
 g.resid.OLS
 dev.off()
 
@@ -692,10 +665,6 @@ X.Intercept.          92.20504  95.74651  99.94957 101.91192 105.35017  97.1505
 vegetation.level.nbd -37.69733 -27.54531 -24.51494 -15.71892  -6.76933 -19.4368
 dist.water.mean       -0.33791   0.16673   0.32262   0.56202   1.69789   0.4171
 
-#### GWR model with bandwidth selected with water in model has a somewhat worse
-#### overall model fit vs using bandwidth fit without water in model
-#### but for paper it only really makes sense to use bandwidth with water in model
-
 slope.veg.GWR <- round(model.GWR$lm$coefficients[2],1)
 min.slope.veg.GWR <- min(model.GWR$SDF$vegetation.level.nbd)
 max.slope.veg.GWR <- max(model.GWR$SDF$vegetation.level.nbd)
@@ -819,7 +788,7 @@ g.gwr.water <- g.gwr.water + labs(title="Water Slope")
 g.gwr.water <- g.gwr.water + theme(legend.title = element_blank())
 g.gwr.water
 
-pdf(file="plot.20260815.map.gwr.estimates.pdf")  
+pdf(file="plot.map.gwr.estimates.pdf")  
 plot_list <- vector("list", length = 4)
 plot_list[[1]] <- g.gwr.R2
 plot_list[[2]] <- g.gwr.int
@@ -1189,7 +1158,7 @@ p.coef <- p.coef + labs(title="Shrinkage of Vegetation Coefficients")
 p.coef <- p.coef + theme(legend.title=element_blank()) 
 p.coef
 
-pdf(file="plot.20260815.shrinkage.vegetation.coefs.pdf",width=6,height=4)  
+pdf(file="plot.shrinkage.vegetation.coefs.pdf",width=6,height=4)  
 p.coef
 dev.off()
 
@@ -1208,7 +1177,7 @@ plot.min <- min(interval.frame.veg$LOWER)-1
 plot.max <- max(interval.frame.veg$UPPER)+1
 y.vec <- c(plot.min,plot.max,rep(0,156))
 
-pdf(file="plot.20260815.posterior.intervals.vegetation.pdf",width=6,height=4)  
+pdf(file="plot.posterior.intervals.vegetation.pdf",width=6,height=4)  
 p.intervals.veg <- ggplot(data = interval.frame.veg, aes(x = NBD, y = y.vec)) 
 p.intervals.veg <- p.intervals.veg  + geom_hline(yintercept=0,col="blue")
 p.intervals.veg <- p.intervals.veg  + geom_segment(aes(x = NBD, y = LOWER, xend = NBD, yend = UPPER), 
@@ -1229,7 +1198,7 @@ plot.min <- min(interval.frame.water$LOWER)-1
 plot.max <- max(interval.frame.water$UPPER)+1
 y.vec <- c(plot.min,plot.max,rep(0,156))
 
-pdf(file="plot.20260815.posterior.intervals.water.pdf",width=6,height=4)  
+pdf(file="plot.posterior.intervals.water.pdf",width=6,height=4)  
 p.intervals.water <- ggplot(data = interval.frame.water, aes(x = NBD, y = y.vec)) 
 p.intervals.water <- p.intervals.water  + geom_hline(yintercept=0,col="blue")
 p.intervals.water <- p.intervals.water  + geom_segment(aes(x = NBD, y = LOWER, xend = NBD, yend = UPPER), 
@@ -1332,21 +1301,4 @@ OLS                 -19.4 -21.2 -17.6      0.42  0.31  0.53 1.55    0.50      10
 SEM                 -25.4 -27.2 -23.6      0.23  0.10  0.36 0.98    0.00       0.2
 GWR                 -19.4 -37.7  -6.8      0.42 -0.34  1.70 0.66    0.15       3.2
 GWR + Shrinkage     -21.8 -31.8  -9.7      0.30 -0.20  1.20 0.79    0.21       4.3
-  
-
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  ~~~~~ CURRENT STOPPING POINT IN UPDATED CROSS-SECTIONAL ANALYSIS
-~~~~~
-  ~~~~~ GOALS OF THIS UPDATE: NOTES BELOW ON SPATIAL AND BAYESIAN LONGITUDINAL MODELING TO IMPLEMENT
-~~~~~
-~~~~~
-  ~~~~~ LIST OF UPDATES FOR CROSS-SECTIONAL MODELING HERE
-~~~~~   
-~~~~~   
-  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  
-  CURRENT TODO: 
-  
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  
   

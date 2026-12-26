@@ -1,11 +1,7 @@
-#### 20260801: update of Longitudinal Modeling of Vegetation and Temperature 
-#### with more Spatial and Bayesian modeling
 
-<!-- 
 #################################################
 ##### GGPLOT2 AND SPATIAL LIBRARIES         #####
 #################################################
---> 
 
 library(ggplot2)
 library(readr)
@@ -20,90 +16,60 @@ library(MASS)
 library(biscale)
 library(cowplot)
 
-<!--
 ########################################################
 #### READING IN AND PLOTTING PHILLY NBD SHAPE FILE #####
 ########################################################
---> 
-### Reading in directory with Philadelphia Neighborhood Shapefiles
-phillymap <- st_read("data.20231031.Zach.Philly.Nbd.Shapefiles")   
 
+### Reading in directory with Philadelphia Neighborhood Shapefiles
+### REPLACE WITH YOUR OWN LOCAL DIRECTORY WITH SHAPEFILES AT: https://opendataphilly.org/datasets/philadelphia-neighborhoods/
+
+phillymap <- st_read("data.Shapefiles")   
+
+pdf(file="plot.map.nbds.pdf")  
 g <- ggplot(phillymap,aes(label = MAPNAME)) 
 g <- g + geom_sf()
 g <- g + geom_sf_text(size=1.5)
 g <- g + coord_sf(datum = NA)
 g <- g + labs(title=NULL,x=NULL,y=NULL) 
 g
+dev.off()
 
 num.nbd <- 158
 
-<!--
+
 #######################################################
 ##### READING IN VEGETATION AND TEMPERATURE DATA  #####
 #######################################################
---> 
 
-### Reading in vegetation datafile (created during previous vegetation trends analysis) 
-### which is copy of all-land_Veg table provided by Zach on 20250425 
-  
-data.veg <- read.table("data.20240723.Zach.Landsat.Temp.and.Veg/data.ndvi.all.areas.csv",header=T,sep=",")
-dim(data.veg)
-
-> dim(data.veg)
-[1] 158  29
-
-### Reading in temperature datafile 
-### which is copy of all-land_Temp table provided by Zach on 20250425 
-### but with corrected values for 2018 and 2019 provided by Zach on 20250723
-
-data.temp <- read.table("data.20250917.Zach.fixed.2018.2019.temperature.data/data.temp.all.areas.fixed.csv",header=T,sep=",")
-dim(data.temp)
-
-> dim(data.temp)
-[1] 158  29
-
-### Making sure rows/nbds of vegetation and temperature data are lined up
-
-sum(data.veg$IDR == data.temp$IDRID)
-sum(data.veg$IDR != data.temp$IDRID)
-sum(data.veg$NAME == data.temp$NAME)
-sum(data.veg$NAME != data.temp$NAME)
-
-> sum(data.veg$IDR == data.temp$IDRID)
-[1] 158
-> sum(data.veg$IDR != data.temp$IDRID)
-[1] 0
-> sum(data.veg$NAME == data.temp$NAME)
-[1] 158
-> sum(data.veg$NAME != data.temp$NAME)
-[1] 0
+ 
+### Imagery for Normalized Difference Vegetation Index (NDVI) and Surface Temperature analysis 
+### were compiled from the USGS Landsat 8 and 9 and Operational Land Imager (OLI) and Thermal 
+### Infrared Sensor (TIRS), Level 2, Collection 2, Tier 1 data using Google Earth Engine.  
+### For all image dates from each sensor platform between May and October, a maximum composite 
+### was generated using all available pixels not masked by shadows or clouds, to yield an annual 
+### image for each year from 2013 to 2023, representing the maximum vegetative vigor and surface 
+### temperature during the morning overpass of Landsat 8 or 9.  For years 2013-2021, the vegetation 
+### and temperature composites were based on the 16-day revisit interval of Landsat 8. For years 2022 
+### and 2023, composites were calculated with the 8-day revisit interval of both Landsat 8 and 9. 
 
 
-<!--
-############################################################
-##### FOCUS ON LANDSAT 8/9 PERIOD (2013 ONWARDS)       #####
-##### AND ALSO HOLDOUT 2023 FOR PREDICTIVE EVALUATION  #####
-############################################################
---> 
+### Calculations above lead to two data matrices: 
+### 1. data.veg: 158 x 11 matrix of yearly peak vegetation values and 
+### 2. data.temp: 158 x 11 matrix of yearly peak temperature values and 
 
-### There seems to be a jump in the full time series in the 2012-2014 period 
-### when there was a change in satellites
-##### 2011 and before is Landsat 5 
-##### 2012 is missing, linear interpolation
-##### 2013 is start date of the 2nd sensor (Landsat 8)
-##### 2022 is start date of Landsat 9 but is functionally much closer to Landsat 8
 
-### So until the Landsat 5/Landsat 8 standardization issues are worked out, 
-### we  will just base my analysis on the Landsat 8/9 data (2013 onwards)
+yearvec <- 1:11
+year <- 2013:2023
+num.year <- length(year)
+
+#### EXCEPT NOW HOLDOUT 2023 FOR PREDICTIVE EVALUATION  
 
 yearvec <- 1:10
 year <- 2013:2022
 num.year <- length(year)
-names(data.veg[19:29])
-names(data.temp[19:29])
 
-vegetation <- as.matrix(data.veg[,19:28])
-temperature <- as.matrix(data.temp[,19:28])
+vegetation <- as.matrix(data.veg[,yearvec])
+temperature <- as.matrix(data.temp[,yearvec])
 dim(vegetation)
 dim(temperature)
 num.year
@@ -117,8 +83,8 @@ num.year
 
 #### 2023 held out as OOS evaluation year in this longitudinal analysis
 
-vegetation.holdout.2023 <- as.matrix(data.veg[,29])
-temperature.holdout.2023 <- as.matrix(data.temp[,29])
+vegetation.holdout.2023 <- as.matrix(data.veg[,11])
+temperature.holdout.2023 <- as.matrix(data.temp[,11])
 
 length(vegetation.holdout.2023)
 length(temperature.holdout.2023)
@@ -128,11 +94,33 @@ length(temperature.holdout.2023)
 > length(temperature.holdout.2023)
 [1] 158
 
-<!-- 
+
+#######################################################
+##### READING IN WATER PROXIMITY DATA             #####
+#######################################################
+
+### Distance to water was calculated with reference to the U.S. Geological Survey, 2019, 
+### National Hydrography Dataset Area and Line features (ver. USGS National Hydrography 
+###   Dataset Best Resolution (NHD) for Hydrologic Unit (HU) 4 - 2001 (published 20191002)), 
+### accessed October 6, 2026 at URL:
+### https://www.usgs.gov/national-hydrography/access-national-hydrography-products
+### Distance to water is a raster-based distance calculated with the same 30 m/pixel cell 
+### size of the Landsat-based metrics. The mean, median, minimum and maximum of all distance 
+### pixel values within a neighborhood polygon were calculated. 
+
+### Calculations above lead to one data matrix:
+### 1. data.water: 158 x 4 matrix of water proximity values
+
+
+dist.water <- data.water$A_D_H20_mean
+
+## Rescaling water distance to be in 1000 feet instead of feet
+dist.water <- dist.water/1000
+
+
 ########################################################
 ##### Mean NDVI Level By Neighborhood              #####
 ########################################################
---> 
 
 ### Mean NDVI Level By Neighborhood   
 vegetation.level.nbd <- apply(vegetation,1,mean)
@@ -147,11 +135,9 @@ g.map.veg <- g.map.veg + labs(title=NULL)
 g.map.veg <- g.map.veg + theme(legend.title = element_blank())
 g.map.veg
 
-<!-- 
 ########################################################
 ##### Mean Temperature By Neighborhood             #####
 ########################################################
---> 
   
 ### Mean Temperature Level By Neighborhood   
 temperature.level.nbd <- apply(temperature,1,mean,na.rm=T)
@@ -167,11 +153,9 @@ g.map.temp <- g.map.temp + theme(legend.title = element_blank())
 g.map.temp 
 
   
-<!-- 
 ########################################################################
 ####  Longitudinal Model 1 (City-wide Linear Trend in Temperature)  ####
 ########################################################################
---> 
 
 ### Longitudinal Model 1: Temp_it = α + β x Year_t
 ### temperature averaged over nbds, just time as covariate, global coefficients only
@@ -242,37 +226,15 @@ g.citywide <- g.citywide + labs(x="Year Index",
                                 title="City-wide Average Temperature: 2013-2023")
 g.citywide
 
-pdf(file="plot.20260801.citywide.temperature.trend.pdf",width=6,height=4)  
+pdf(file="plot.citywide.temperature.trend.pdf",width=6,height=4)  
 g.citywide
 dev.off()
 
   
-<!--
-#######################################################
-##### READING IN WATER PROXIMITY DATA             #####
-#######################################################
---> 
-  
-### Zach sent data containing four different distances to water for each Philly nbd
-  
-data.water <- read.table("data.20250724.Zach.distance.to.water.measures/Philly.All-land.dist.water.FEET.csv",header=T,sep=",")
-dim(data.water)
-
-data.water$NAME[50:60]
-phillymap$NAME[50:60]
-
-dist.water <- data.water$A_D_H20_mean
-## Rescaling water distance to be in 1000 feet instead of feet
-
-dist.water <- dist.water/1000
-
-  
-<!-- 
 ###################################################################################
 #### Longitudinal Model 2                                                      ####
 ####  (Time Trend + Vegetation + Water Distance, Global coefficients only)     ####
 ###################################################################################
---> 
 
 ### time and vegetation and water as covariates, global coefficients only: 
 ### Temp_it = α + β_1 x Year_t + β_veg x Veg_it + β_wat x Water_i 
@@ -356,11 +318,9 @@ for (curnbd in 1:158){
 resid.out.model2 <- temperature.holdout.2023-pred.out.model2
 
   
-<!-- 
 #######################################################
 #### Longitudinal Model 2 with added interactions  ####
 #######################################################
---> 
   
 model.2.int <- lm(Y.2~veg.2+water.2+year.2+veg.2*year.2)
 summary(model.2.int)
@@ -400,12 +360,10 @@ Multiple R-squared:  0.348,	Adjusted R-squared:  0.3463
 F-statistic: 210.1 on 4 and 1575 DF,  p-value: < 2.2e-16
 
   
-<!-- 
 ############################################################################
 #### Longitudinal Model 3: nbd -Specific Linear Trends in Temperature   ####
 ####  as well as neighborhood-specific vegetation and water distance    ####
 ############################################################################
---> 
   
 ### time and vegetation and water as covariates
 ### separate (but fixed) time trends by nbd, global coefficient for vegetation 
@@ -463,11 +421,9 @@ for (curnbd in 1:158){
 }
 resid.out.model3 <- temperature.holdout.2023-pred.out.model3
 
-<!-- 
 #################################################################
 #### Longitudinal Model 4 = Model 3 with added interaction   ####
 #################################################################
---> 
   
 model.4 <- lm(Y.3~veg.3+water.3+veg.3*water.3+year.3)
 summary(model.4)$coef[c(1:3,162),]
@@ -597,8 +553,6 @@ Global Time Trend                                  5.67     4.18 0.60  0.55     
 Vegetation, Water, Global Time Trend               4.63     2.74 0.49  0.60       4 -18.90
 Vegetation, Water, Nbd Time Trends                 4.44     2.53 0.47  0.71     161 -14.82
 Vegetation, Water, Interaction, Nbd Time Trends    4.43     2.56 0.51  0.71     162 -21.07
-
-### Will focus on model 3 for remainder of this analysis since interaction not worth messing up interpretations 
   
   
 ############################################################################
@@ -765,15 +719,11 @@ GWR nbd-specific Vegetation, Water, Time Trends    4.48     2.59 0.19  0.62     
   
 #### GWR regression does have much lower moran's I of in-sample residuals but similar moran's I 
 #### to other models on out of sample residuals
-  
-
 
   
-<!-- 
 ####################################################################################
 ####  Examining Residuals from Primary Model 3 and GWR Model 5                  ####
 ####################################################################################
---> 
   
 ##########################################################################
 ####  Examining Residuals from Model 3                                ####
@@ -792,7 +742,7 @@ g.resid.3 <- g.resid.3 + labs(title=NULL)
 g.resid.3 <- g.resid.3 + theme(legend.title = element_blank())
 g.resid.3
 
-pdf(file="plot.20260801.residuals.map.model.3.pdf")  
+pdf(file="plot.residuals.map.model.3.pdf")  
 g.resid.3
 dev.off()
 
@@ -860,7 +810,7 @@ g.resid.5 <- g.resid.5 + labs(title=NULL)
 g.resid.5 <- g.resid.5 + theme(legend.title = element_blank())
 g.resid.5
 
-pdf(file="plot.20260801.residuals.map.model.5.pdf")  
+pdf(file="plot.residuals.map.model.5.pdf")  
 g.resid.5
 dev.off()
 
@@ -868,14 +818,6 @@ dev.off()
 
 ### For negative residuals, large parks along Schuylkill and Wissahickon stand out less, 
 ### with port Richmond standing out more
-
-
-<!-- 
-####################################################################################
-####  Next Section of Longitudinal Analysis: NEW SECTION ON                     ####
-####  Spatial and Bayesian Longitudinal Modeling                                ####
-####################################################################################
---> 
  
   
 ############################################################################
@@ -1081,10 +1023,6 @@ GWR nbd-specific Vegetation, Water, Time Trends       4.48     2.59 0.19  0.62  
 ### data.GWR <- as(phillymap.merged, "Spatial")
 ### nbd.coordinates <- coordinates(data.GWR)
 
-
-### Similar data specification as model 5 but will be residualizing out water covariate
-### based on estimated water coefficient from model 3
-###    - water was already not involved as covariate in GWR bandwidth specification
   
 Y.7 <- NULL
 veg.7 <- NULL
@@ -1252,9 +1190,6 @@ GWR Nbd-specific Time Trends, Vegetation; Global Water    4.51     2.62 0.19  0.
 ### same as before: 
 ### data.GWR <- as(phillymap.merged, "Spatial")
 ### nbd.coordinates <- coordinates(data.GWR)
-
-### Similar data specification as model 7 but will now be residualizing out 
-### global intercept and vegetation predictor as well as water predictor and f
 
 Y.8 <- NULL
 year.8 <- NULL
@@ -1707,27 +1642,6 @@ GWR Nbd-specific Time Trends, Vegetation, Water                4.48     2.59 0.1
 GWR Nbd-specific Time Trends, Vegetation; Global Water         4.51     2.62 0.19  0.59     475 -17.79
 GWR Nbd-specific Time Trends; Global Int, Vegetation, Water    4.62     2.67 0.32  0.52     161 -14.82
 
-
-
-##################################################################################
-#### Bayesian Spatial shrinkage of model 3                                    ####
-#### global intercept, water and vegetation, nbd-specific time trends         ####
-##################################################################################
-
-### random nbd-specific time trends, random global intercept, vegetation and water coefficients 
-
-### In our cross-sectional analysis, we did a Bayesian version of GWR model where spatial weighting between 
-### neighborhoods was used in two ways: 
-###   1. MLE of beta for each nbd in GWR directly builds in data from nearby neighborhoods using spatial weights
-###   2. Local shrinkage of beta MLE for each nbd is based on spatially weighted average of other betas
-
-### But in the longitudinal model comparisons above, we lose accuracy using GWR and 
-### the spatial weights to estimate the betas for each nbd (model 3 better than any GWR model).   
-### So we will continue to estimate the MLE of our betas without the spatial weights,
-### but we can still consider using the spatial weights to go local shrinkage of the beta 
-### MLE for each neighborhood, rather than shrinking the global average across all nbds as in 
-### the previous Bayesian model.
-
   
 ##################################################################################
 #### Bayesian version of longitudinal OLS model 3 (non-spatial shrinkage)     ####
@@ -1869,7 +1783,7 @@ p <- p + labs(title="Nbd-Specific Time Trends: Spatial vs Non-Spatial Bayesian S
 p <- p + theme(legend.title=element_blank()) 
 p
 
-pdf(file="plot.20260801.trends.shrinkage.pdf",width=8,height=6)  
+pdf(file="plot.trends.shrinkage.pdf",width=8,height=6)  
 p
 dev.off()
 
@@ -1974,13 +1888,6 @@ GWR Nbd-specific Time Trends, Vegetation, Water                4.48     2.59 0.1
 GWR Nbd-specific Time Trends, Vegetation; Global Water         4.51     2.62 0.19  0.59     475 -17.79
 GWR Nbd-specific Time Trends; Global Int, Vegetation, Water    4.62     2.67 0.32  0.52     161 -14.82
    
-
-####################################################################################
-####  Next Major Section of Longitudinal Analysis:                              ####
-####  Examining and Interpreting Neighborhood Time Trends from Model 3          ####
-####  with nbd-specific time trends but global vegetation and water distance    ####
-####  NOW ALSO EXAMINING BAYESIAN SHRINKAGE COEFFICIENTS AS WELL AS OLS         ####
-####################################################################################
 
 ##########################################################################
 #### Significance of Nbd Time Trends: Model 3 OLS vs Bayesian Shrinkage
@@ -2112,21 +2019,21 @@ g.map.trends.shrink
 
 #### side-by-side maps of OLS vs Shrunk Nbd Time Trends
 
-pdf(file="plot.20260801.trends.map.both.pdf",width=12,height=6)  
+pdf(file="plot.trends.map.both.pdf",width=12,height=6)  
 grid.arrange(g.map.trends,g.map.trends.shrink,nrow=1,ncol=2)
 dev.off()
 
 #### Maps look pretty much identical, so also have single map of just OLS coefficients for paper below
 
-pdf(file="plot.20260801.trends.map.just.ols.pdf",width=6,height=6)  
+pdf(file="plot.trends.map.just.ols.pdf",width=6,height=6)  
 g.map.trends
 dev.off()
 
-pdf(file="plot.20260801.trends.map.ols.pdf",width=6,height=6)  
+pdf(file="plot.trends.map.ols.pdf",width=6,height=6)  
 g.map.trends
 dev.off()
 
-pdf(file="plot.20260801.trends.map.shrink.pdf",width=6,height=6)  
+pdf(file="plot.trends.map.shrink.pdf",width=6,height=6)  
 g.map.trends.shrink
 dev.off()
 
@@ -2220,17 +2127,17 @@ g.map.trends.bicolor.shrink
 
 #### side-by-side maps of OLS vs Shrunk Bicolor Maps
 
-pdf(file="plot.20260801.trends.map.bicolor.both.pdf",width=12,height=6)  
+pdf(file="plot.trends.map.bicolor.both.pdf",width=12,height=6)  
 grid.arrange(g.map.trends.bicolor,g.map.trends.bicolor.shrink,nrow=1,ncol=2)
 dev.off()
 
 #### individual OLS vs Shrunk maps: will decide later which to use in paper
 
-pdf(file="plot.20260801.trends.map.bicolor.ols.pdf",width=6,height=6)  
+pdf(file="plot.trends.map.bicolor.ols.pdf",width=6,height=6)  
 g.map.trends.bicolor
 dev.off()
 
-pdf(file="plot.20260801.trends.map.bicolor.shrink.pdf",width=6,height=6)  
+pdf(file="plot.trends.map.bicolor.shrink.pdf",width=6,height=6)  
 g.map.trends.bicolor.shrink
 dev.off()
 
@@ -2305,7 +2212,7 @@ nbd.intercept.year1.shrink <- beta.bayes3.int + beta.bayes3.wat*dist.water + bet
 
 
 ##### 5 x 2 plot of time trends for 10 nbds with largest temperature increases
-pdf(file="plot.20260801.indiv.nbds.largest.increases.pdf",width=6,height=9)  
+pdf(file="plot.indiv.nbds.largest.increases.pdf",width=6,height=9)  
 order.beta.increasing <- order(beta.3.nbd,decreasing=T)
 plot_list <- vector("list", length = 10)
 for (i in 1:10) {
@@ -2326,7 +2233,7 @@ grid.arrange(plot_list[[1]],plot_list[[2]],plot_list[[3]],plot_list[[4]],plot_li
 dev.off()
 
 ##### 5 x 2 plot of time trends for 10 nbs with largest temperature decreases
-pdf(file="plot.20260801.indiv.nbds.largest.decreases.pdf",width=6,height=9)  
+pdf(file="plot.indiv.nbds.largest.decreases.pdf",width=6,height=9)  
 order.beta.increasing <- order(beta.3.nbd,decreasing=F)
 plot_list <- vector("list", length = 10)
 for (i in 1:10) {
@@ -2476,7 +2383,7 @@ F-statistic: 18.96 on 1 and 156 DF,  p-value: 2.403e-05
 
 ### using OLS coefficients for these plots 
 
-pdf(file="plot.20260801.trends.on.temp.and.veg.pdf",width=8,height=4)  
+pdf(file="plot.trends.on.temp.and.veg.pdf",width=8,height=4)  
 plot_list <- vector("list", length = 2)
 plot_list[[1]] <- g.trend.on.temp
 plot_list[[2]] <- g.trend.on.veg
@@ -2725,24 +2632,3 @@ Stable 105  17     19
 ### and 2/3 of those neighborhoods (Port Richmond, Airport) had significant decreases in temperature.  
 ### The other nbd (Haverford North) had a non-significant decrease in temperature.
 ### This is same regardless of using OLS or shrinkage estimates
-
-### Overall summary of examining nbd-specific time trends in temperature:
-###  - strong association between vegetation level and changes in temperature over time, 
-###  - weak association between changes in vegetation over time and changes in temperature over time
-
-
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  ~~~~~ CURRENT STOPPING POINT IN UPDATED LONGITUDINAL ANALYSIS
-~~~~~
-  ~~~~~
-  ~~~~~   TODO ITEM: Bayesian shrinkage for GWR (spatial) model
-~~~~~      - random nbd-specific time trends, random global intercept, vegetation and water coefficients 
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  
-  CURRENT TODO: additional examination of time trends (and move after all model comparisons)
-
-
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  ~~~~~ UPDATE CODE BELOW AS I RUN THROUGH THESE EXAMINATIONS AGAIN WHILE CONSIDERING SHRINKAGE COEFFICIENTS
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  
